@@ -7,6 +7,7 @@ import { proses } from "../lib/pipeline";
 import { muat, prediksiSatu, bebaskan } from "../lib/svm";
 import { muatModelTersimpan } from "../lib/penyimpanan";
 import { tambahRiwayat, buatId, buatThumbnail } from "../lib/riwayat";
+import { ADA_TAB_LATIH } from "../config";
 
 export default function Klasifikasi({ aktif, versiModel, keTabLatih }) {
   const [mode, setMode] = useState("unggah"); // 'unggah' | 'kamera'
@@ -18,14 +19,15 @@ export default function Klasifikasi({ aktif, versiModel, keTabLatih }) {
   const [pesan, setPesan] = useState("");
   const modelRef = useRef(null);
 
-  // Muat model: dari localStorage (hasil latih di tab Latih & Evaluasi),
-  // atau dari file public/model.json jika ada. Dimuat ulang tiap versiModel berubah.
+  // Muat model. Situs publik selalu memakai public/model.json (model resmi).
+  // Saat pengembangan (localhost), model hasil latih di browser dipakai lebih dulu.
+  // Dimuat ulang tiap versiModel berubah.
   useEffect(() => {
     let batal = false;
     let dimuat = null;
 
     async function siapkan() {
-      let data = muatModelTersimpan();
+      let data = ADA_TAB_LATIH ? muatModelTersimpan() : null;
       if (!data?.model) {
         try {
           const r = await fetch(`${import.meta.env.BASE_URL}model.json`);
@@ -50,7 +52,9 @@ export default function Klasifikasi({ aktif, versiModel, keTabLatih }) {
       } catch (e) {
         console.error(e);
         setPesan(
-          "Model tersimpan tidak bisa dimuat. Latih ulang di tab Latih & Evaluasi.",
+          ADA_TAB_LATIH
+            ? "Model tersimpan tidak bisa dimuat. Latih ulang di tab Latih & Evaluasi."
+            : "Model tidak bisa dimuat. Coba muat ulang halaman.",
         );
       }
     }
@@ -64,10 +68,13 @@ export default function Klasifikasi({ aktif, versiModel, keTabLatih }) {
 
   // Klasifikasi satu foto (dari unggahan atau kamera), lalu simpan ke riwayat
   function klasifikasiFoto(sumber, jenis) {
-    if (!model)
+    if (!model) {
       return setPesan(
-        "Model belum tersedia. Latih dulu di tab Latih & Evaluasi.",
+        ADA_TAB_LATIH
+          ? "Model belum tersedia. Latih dulu di tab Latih & Evaluasi."
+          : "Model belum tersedia. Coba muat ulang halaman.",
       );
+    }
     try {
       const pipeline = proses(sumber);
       const { label, probabilitas } = prediksiSatu(model, pipeline.vektor);
@@ -107,11 +114,20 @@ export default function Klasifikasi({ aktif, versiModel, keTabLatih }) {
     <div className="space-y-4">
       {!model && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-          Model klasifikasi belum ada. Latih dulu di tab{" "}
-          <b>Latih &amp; Evaluasi</b> (pilih dataset, lalu klik Latih).{" "}
-          <button onClick={keTabLatih} className="font-medium underline">
-            Ke tab Latih &amp; Evaluasi
-          </button>
+          {ADA_TAB_LATIH ? (
+            <>
+              Model klasifikasi belum ada. Latih dulu di tab{" "}
+              <b>Latih &amp; Evaluasi</b> (pilih dataset, lalu klik Latih).{" "}
+              <button onClick={keTabLatih} className="font-medium underline">
+                Ke tab Latih &amp; Evaluasi
+              </button>
+            </>
+          ) : (
+            <>
+              Model klasifikasi belum tersedia. Coba muat ulang halaman, atau
+              hubungi pengelola situs.
+            </>
+          )}
         </div>
       )}
       {model && infoModel?.akurasi != null && (

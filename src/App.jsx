@@ -1,12 +1,14 @@
 import { useState } from "react";
+import { ADA_TAB_LATIH } from "./config";
 import Klasifikasi from "./pages/Klasifikasi";
 import Riwayat from "./pages/Riwayat";
 import LatihEvaluasi from "./pages/LatihEvaluasi";
 
+// Tab Latih & Evaluasi hanya ada saat pengembangan (npm run dev), tidak di situs publik
 const TAB = [
   { id: "klasifikasi", label: "Klasifikasi" },
   { id: "riwayat", label: "Riwayat" },
-  { id: "latih", label: "Latih & Evaluasi" },
+  ...(ADA_TAB_LATIH ? [{ id: "latih", label: "Latih & Evaluasi" }] : []),
 ];
 
 export default function App() {
@@ -42,21 +44,23 @@ export default function App() {
         </div>
       </header>
 
-      {/* Semua halaman tetap dirender (hanya disembunyikan) agar state-nya tidak hilang saat pindah tab */}
+      {/* Halaman tetap dirender (hanya disembunyikan) agar state-nya tidak hilang saat pindah tab */}
       <main className="mx-auto max-w-5xl p-4">
         <div className={tab === "klasifikasi" ? "" : "hidden"}>
           <Klasifikasi
             aktif={tab === "klasifikasi"}
             versiModel={versiModel}
-            keTabLatih={() => setTab("latih")}
+            keTabLatih={ADA_TAB_LATIH ? () => setTab("latih") : undefined}
           />
         </div>
         <div className={tab === "riwayat" ? "" : "hidden"}>
           <Riwayat aktif={tab === "riwayat"} />
         </div>
-        <div className={tab === "latih" ? "" : "hidden"}>
-          <LatihEvaluasi onModelBerubah={() => setVersiModel((v) => v + 1)} />
-        </div>
+        {ADA_TAB_LATIH && (
+          <div className={tab === "latih" ? "" : "hidden"}>
+            <LatihEvaluasi onModelBerubah={() => setVersiModel((v) => v + 1)} />
+          </div>
+        )}
       </main>
     </div>
   );
