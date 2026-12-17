@@ -7,11 +7,12 @@ import { KELAS } from './kelas'
 const jeda = () => new Promise((r) => setTimeout(r, 0))
 const ambil = (arr, indeks) => indeks.map((i) => arr[i])
 
-export const GRID_C = [1, 10, 100]
+export const GRID_C = [1, 10, 100, 1000]
 export const GRID_GAMMA = [0.005, 0.01, 0.025, 0.05]
 
 // Grid search: uji semua kombinasi (C, gamma) pada data VALIDASI yang diambil dari
 // data latih (data uji tidak disentuh sama sekali), pilih akurasi tertinggi.
+// Untuk kecepatan, grid search hanya memakai foto asli (tanpa hasil augmentasi).
 async function cariParameter(X, y, idxLatih, seimbang, onProgress) {
   const [idxTr, idxVal] = bagiStratified(idxLatih, y, 0.25, 7)
   const Xtr = ambil(X, idxTr)
@@ -39,14 +40,21 @@ async function cariParameter(X, y, idxLatih, seimbang, onProgress) {
 }
 
 // opsi: { rasioUji, C, gamma, gridSearch, seimbang }
-export async function latihDanEvaluasi(X, y, opsi, onProgress = () => {}) {
-  const semua = X.map((_, i) => i)
-  const [idxLatih, idxUji] = bagiStratified(semua, y, opsi.rasioUji, 42)
+// data = { X, y, grup, aug }. Pembagian latih/uji dilakukan pada foto ASLI; hasil augmentasi
+// ikut foto asalnya ke data latih saja, sehingga data uji tetap murni (tanpa kebocoran).
+export async function latihDanEvaluasi(data, opsi, onProgress = () => {}) {
+  const { X, y } = data
+  const grup = data.grup ?? X.map((_, i) => i)
+  const aug = data.aug ?? X.map(() => false)
+  const asli = X.map((_, i) => i).filter((i) => !aug[i])
+  const [idxAsliLatih, idxUji] = bagiStratified(asli, y, opsi.rasioUji, 42)
+  const grupLatih = new Set(idxAsliLatih.map((i) => grup[i]))
+  const idxLatih = X.map((_, i) => i).filter((i) => grupLatih.has(grup[i]))
 
   let { C, gamma } = opsi
   let grid = null
   if (opsi.gridSearch) {
-    const r = await cariParameter(X, y, idxLatih, opsi.seimbang, onProgress)
+    const r = await cariParameter(X, y, idxAsliLatih, opsi.seimbang, onProgress)
     C = r.C
     gamma = r.gamma
     grid = r.hasil
@@ -57,7 +65,7 @@ export async function latihDanEvaluasi(X, y, opsi, onProgress = () => {}) {
   const Xlatih = ambil(X, idxLatih)
   const ylatih = ambil(y, idxLatih)
   const t0 = performance.now()
-  const model = latih(Xlatih, ylatih, { C, gamma, seimbang: opsi.seimbang, probabilitas: true })
+  const model = latih(Xlatih, ylatih, { C, gamma, seimbang: opsi.seimbang, probabilitas: opsi.probabilitas !== false })
   const waktuLatih = (performance.now() - t0) / 1000
 
   onProgress('Mengevaluasi pada data uji...')
@@ -67,8 +75,9 @@ export async function latihDanEvaluasi(X, y, opsi, onProgress = () => {}) {
   const cm = matriksKonfusi(yuji, predUji, KELAS.length)
   const metrik = hitungMetrik(cm)
 
-  const predLatih = prediksiBanyak(model, Xlatih)
-  const akurasiLatih = predLatih.filter((p, i) => p === ylatih[i]).length / ylatih.length
+  const asliLatih = idxLatih.filter((i) => !aug[i])
+  const predLatih = prediksiBanyak(model, ambil(X, asliLatih))
+  const akurasiLatih = predLatih.filter((p, i) => p === y[asliLatih[i]]).length / asliLatih.length
 
   return {
     model,
@@ -79,6 +88,8 @@ export async function latihDanEvaluasi(X, y, opsi, onProgress = () => {}) {
     metrik,
     akurasiLatih,
     jumlahLatih: idxLatih.length,
+    jumlahLatihAsli: idxAsliLatih.length,
+    jumlahFitur: X[0].length,
     jumlahUji: idxUji.length,
     waktuLatih,
   }

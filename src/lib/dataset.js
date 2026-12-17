@@ -32,32 +32,69 @@ export function kelompokkanFile(daftarFile, maksPerKelas = 0) {
     : kelompok;
 }
 
-// Jalankan pipeline (pra-pemrosesan + fitur warna + GLCM) pada semua foto.
-// Hasil: X (vektor fitur tiap foto) dan y (indeks kelas).
-export async function ekstrakFiturDataset(kelompok, onProgres) {
+// Variasi citra untuk augmentasi data latih: tiap foto asli menghasilkan beberapa
+// "foto baru" (dibalik / diputar / diubah kecerahannya) agar dataset yang kecil lebih bervariasi.
+export const VARIASI = [
+  { balikX: true },
+  { balikY: true },
+  { putar: Math.PI / 2 },
+  { putar: -Math.PI / 2, kecerahan: 1.2 },
+  { balikX: true, kecerahan: 0.8 },
+];
+export const JUMLAH_VARIASI = VARIASI.length;
+
+export function buatVariasi(bmp, { balikX, balikY, putar = 0, kecerahan = 1 }) {
+  const c = document.createElement("canvas");
+  c.width = bmp.width;
+  c.height = bmp.height;
+  const ctx = c.getContext("2d");
+  if (kecerahan !== 1) ctx.filter = `brightness(${kecerahan})`;
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.rotate(putar);
+  ctx.scale(balikX ? -1 : 1, balikY ? -1 : 1);
+  // Setelah diputar 90 derajat, citra tetap digambar utuh lalu diregangkan ke 128x128 oleh pipeline
+  ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+  return c;
+}
+
+// Jalankan pipeline (pra-pemrosesan + semua fitur) pada semua foto.
+// Hasil: X (vektor fitur), y (indeks kelas), grup (nomor foto asal), aug (true = hasil augmentasi).
+// Hasil augmentasi hanya boleh dipakai sebagai data latih, dan harus ikut foto asalnya (grup)
+// agar tidak bocor ke data uji.
+export async function ekstrakFiturDataset(kelompok, onProgres, augmentasi = true) {
   const total = kelompok.reduce((a, k) => a + k.length, 0);
   const X = [];
   const y = [];
+  const grup = [];
+  const aug = [];
   let selesai = 0;
   let gagal = 0;
+  let nomor = 0;
 
   for (let c = 0; c < kelompok.length; c++) {
     for (const file of kelompok[c]) {
       try {
         const bmp = await createImageBitmap(file); // decode foto tanpa memasukkannya ke halaman
-        X.push(proses(bmp).vektor);
-        y.push(c);
+        const vektor = [proses(bmp).vektor];
+        if (augmentasi) for (const v of VARIASI) vektor.push(proses(buatVariasi(bmp, v)).vektor);
         bmp.close();
+        vektor.forEach((v, k) => {
+          X.push(v);
+          y.push(c);
+          grup.push(nomor);
+          aug.push(k > 0);
+        });
+        nomor++;
       } catch {
         gagal++; // foto rusak dilewati
       }
       selesai++;
-      if (selesai % 10 === 0) {
+      if (selesai % 5 === 0) {
         onProgres?.(selesai, total);
         await jeda();
       }
     }
   }
   onProgres?.(total, total);
-  return { X, y, gagal };
+  return { X, y, grup, aug, gagal };
 }

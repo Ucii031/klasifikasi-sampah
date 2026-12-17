@@ -3,8 +3,8 @@ import ImagePicker from "../components/ImagePicker";
 import CameraView from "../components/CameraView";
 import HasilKlasifikasi from "../components/HasilKlasifikasi";
 import PipelineViewer from "../components/PipelineViewer";
-import { proses } from "../lib/pipeline";
-import { muat, prediksiSatu, bebaskan } from "../lib/svm";
+import { proses, balikHorizontal } from "../lib/pipeline";
+import { muat, prediksiSatu, prediksiRata, bebaskan } from "../lib/svm";
 import { muatModelTersimpan } from "../lib/penyimpanan";
 import { tambahRiwayat, buatId, buatThumbnail } from "../lib/riwayat";
 import { ADA_TAB_LATIH } from "../config";
@@ -77,7 +77,11 @@ export default function Klasifikasi({ aktif, versiModel, keTabLatih }) {
     }
     try {
       const pipeline = proses(sumber);
-      const { label, probabilitas } = prediksiSatu(model, pipeline.vektor);
+      // Test-time augmentation: rata-ratakan prediksi citra asli dan citra yang dibalik
+      const { label, probabilitas } = prediksiRata(model, [
+        pipeline.vektor,
+        proses(balikHorizontal(sumber)).vektor,
+      ]);
       const entri = {
         id: buatId(),
         waktu: new Date().toISOString(),

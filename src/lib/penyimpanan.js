@@ -1,28 +1,52 @@
 // Penyimpanan di localStorage browser: fitur dataset dan model SVM terakhir.
 // Semua fungsi aman dipanggil walau penyimpanan penuh/dimatikan (mengembalikan false/null).
-const KUNCI_FITUR = 'fitur-trashnet-v1'
+// Fitur dataset (bisa puluhan ribu vektor) disimpan di IndexedDB karena melebihi batas localStorage.
 const KUNCI_MODEL = 'model-svm-v2'
 
-const bulatkan = (v) => Math.round(v * 1e5) / 1e5 // 5 desimal agar ukuran lebih kecil
+function bukaDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('trashnet-fitur', 1)
+    req.onupgradeneeded = () => req.result.createObjectStore('fitur')
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
 
-export function simpanFitur(X, y) {
+async function dbOperasi(mode, fn) {
+  const db = await bukaDB()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('fitur', mode)
+    const req = fn(tx.objectStore('fitur'))
+    tx.oncomplete = () => {
+      db.close()
+      resolve(req.result)
+    }
+    tx.onerror = () => reject(tx.error)
+  })
+}
+
+export async function simpanFitur(data) {
   try {
-    localStorage.setItem(
-      KUNCI_FITUR,
-      JSON.stringify({ X: X.map((x) => x.map(bulatkan)), y, waktu: new Date().toISOString() }),
-    )
+    await dbOperasi('readwrite', (st) => st.put({ ...data, waktu: new Date().toISOString() }, 'v3'))
     return true
   } catch {
     return false
   }
 }
 
-export function muatFitur() {
+export async function muatFitur() {
   try {
-    const mentah = localStorage.getItem(KUNCI_FITUR)
-    return mentah ? JSON.parse(mentah) : null
+    return (await dbOperasi('readonly', (st) => st.get('v3'))) ?? null
   } catch {
     return null
+  }
+}
+
+export async function hapusFitur() {
+  try {
+    await dbOperasi('readwrite', (st) => st.delete('v3'))
+  } catch {
+    /* abaikan */
   }
 }
 
@@ -43,10 +67,6 @@ export function muatModelTersimpan() {
   } catch {
     return null
   }
-}
-
-export function hapusFitur() {
-  localStorage.removeItem(KUNCI_FITUR)
 }
 
 export function hapusModel() {

@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ConfusionMatrix from "../components/ConfusionMatrix";
 import { KELAS, NAMA_ID } from "../lib/kelas";
-import { kelompokkanFile, ekstrakFiturDataset } from "../lib/dataset";
+import { kelompokkanFile, ekstrakFiturDataset, JUMLAH_VARIASI } from "../lib/dataset";
 import { latihDanEvaluasi, GRID_C, GRID_GAMMA } from "../lib/pelatihan";
 import { serialisasi, bebaskan } from "../lib/svm";
 import {
@@ -35,7 +35,10 @@ function Angka({ label, nilai }) {
 
 export default function LatihEvaluasi({ onModelBerubah }) {
   // Fitur dataset & model terakhir dipulihkan dari localStorage jika ada
-  const [fitur, setFitur] = useState(() => muatFitur());
+  const [fitur, setFitur] = useState(null);
+  useEffect(() => {
+    muatFitur().then((f) => f && setFitur(f));
+  }, []);
   const [hasil, setHasil] = useState(() => muatModelTersimpan());
   const [progres, setProgres] = useState(null); // { selesai, total } saat ekstraksi fitur
   const [status, setStatus] = useState("");
@@ -46,7 +49,8 @@ export default function LatihEvaluasi({ onModelBerubah }) {
   const [maksPerKelas, setMaksPerKelas] = useState(0);
   const [rasioUji, setRasioUji] = useState(20);
   const [gridSearch, setGridSearch] = useState(true);
-  const [seimbang, setSeimbang] = useState(false);
+  const [seimbang, setSeimbang] = useState(true);
+  const [augmentasi, setAugmentasi] = useState(true);
   const [C, setC] = useState(10);
   const [gamma, setGamma] = useState(0.025);
 
@@ -72,14 +76,17 @@ export default function LatihEvaluasi({ onModelBerubah }) {
     setStatus("Mengekstraksi fitur dari foto...");
     setProgres({ selesai: 0, total: jumlah });
     try {
-      const { X, y, gagal } = await ekstrakFiturDataset(
+      const { X, y, grup, aug, gagal } = await ekstrakFiturDataset(
         kelompok,
         (selesai, total) => setProgres({ selesai, total }),
+        augmentasi,
       );
-      const tersimpan = simpanFitur(X, y);
-      setFitur({ X, y, waktu: new Date().toISOString() });
+      const data = { X, y, grup, aug };
+      const tersimpan = await simpanFitur(data);
+      setFitur({ ...data, waktu: new Date().toISOString() });
+      const asli = aug.filter((a) => !a).length;
       setPesan(
-        `Selesai: ${X.length} foto diproses${gagal ? `, ${gagal} gagal dibaca` : ""}.` +
+        `Selesai: ${asli} foto diproses${augmentasi ? ` (+${X.length - asli} hasil augmentasi)` : ""}${gagal ? `, ${gagal} gagal dibaca` : ""}.` +
           (tersimpan
             ? ""
             : " Fitur tidak bisa disimpan di browser (penyimpanan penuh)."),
@@ -107,8 +114,7 @@ export default function LatihEvaluasi({ onModelBerubah }) {
     setPesan("");
     try {
       const r = await latihDanEvaluasi(
-        fitur.X,
-        fitur.y,
+        fitur,
         {
           rasioUji: Number(rasioUji) / 100,
           C: c,
@@ -138,9 +144,9 @@ export default function LatihEvaluasi({ onModelBerubah }) {
     }
   }
 
-  function hapusSemua() {
+  async function hapusSemua() {
     if (!confirm("Hapus fitur dan model yang tersimpan?")) return;
-    hapusFitur();
+    await hapusFitur();
     hapusModel();
     setFitur(null);
     setHasil(null);
@@ -162,7 +168,7 @@ export default function LatihEvaluasi({ onModelBerubah }) {
   }
 
   const perKelas = fitur
-    ? KELAS.map((_, c) => fitur.y.filter((v) => v === c).length)
+    ? KELAS.map((_, c) => fitur.y.filter((v, i) => v === c && !fitur.aug?.[i]).length)
     : [];
   const persenProgres = progres
     ? Math.round((progres.selesai / progres.total) * 100)
@@ -193,6 +199,16 @@ export default function LatihEvaluasi({ onModelBerubah }) {
             </span>
           </label>
         </div>
+
+        <label className="mb-3 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={augmentasi}
+            onChange={(e) => setAugmentasi(e.target.checked)}
+          />
+          Augmentasi data latih (balik, putar, ubah kecerahan: tiap foto jadi{" "}
+          {JUMLAH_VARIASI + 1}×)
+        </label>
 
         <label
           className={`block rounded-lg bg-blue-600 px-4 py-3 text-center font-medium text-white ${
@@ -228,7 +244,8 @@ export default function LatihEvaluasi({ onModelBerubah }) {
         {fitur && (
           <div className="mt-3">
             <p className="text-sm">
-              Fitur tersedia untuk <b>{fitur.y.length}</b> foto
+              Fitur tersedia untuk <b>{fitur.aug ? fitur.aug.filter((a) => !a).length : fitur.y.length}</b> foto
+              {fitur.aug && fitur.aug.some(Boolean) && ` (+${fitur.aug.filter(Boolean).length} hasil augmentasi)`}
               {fitur.waktu && (
                 <span className="text-xs text-slate-400">
                   {" "}

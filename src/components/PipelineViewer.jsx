@@ -113,7 +113,7 @@ export default function PipelineViewer({ hasil }) {
 
       <Kartu
         judul="D. Vektor Fitur"
-        keterangan={`${hasil.vektor.length} fitur (28 warna + 16 tekstur), ini yang nanti masuk ke SVM`}
+        keterangan={`${hasil.vektor.length} fitur (28 warna + 16 GLCM + 20 LBP/tepi), ini yang nanti masuk ke SVM`}
       >
         <details>
           <summary className="cursor-pointer text-sm text-blue-600">Tampilkan semua nilai</summary>

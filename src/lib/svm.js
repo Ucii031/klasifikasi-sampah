@@ -20,7 +20,8 @@ export function hitungNormalisasi(X) {
 }
 
 export function normalisasi(x, norm) {
-  return x.map((v, i) => (v - norm.mean[i]) / norm.std[i])
+  // Model lama memakai lebih sedikit fitur; fitur baru ada di belakang, jadi cukup dipotong.
+  return x.slice(0, norm.mean.length).map((v, i) => (v - norm.mean[i]) / norm.std[i])
 }
 
 // Latih SVM RBF multi-kelas (C-SVC, one-vs-one).
@@ -70,6 +71,15 @@ export function prediksiSatu(model, x) {
     return { label: r.prediction, probabilitas: p }
   }
   return { label: model.svm.predictOne(xn), probabilitas: null }
+}
+
+// Rata-rata probabilitas dari beberapa vektor fitur (test-time augmentation).
+export function prediksiRata(model, daftarVektor) {
+  const hasil = daftarVektor.map((v) => prediksiSatu(model, v))
+  if (!model.opsi.probabilitas) return hasil[0]
+  const p = new Array(KELAS.length).fill(0)
+  for (const r of hasil) r.probabilitas.forEach((v, i) => (p[i] += v / hasil.length))
+  return { label: p.indexOf(Math.max(...p)), probabilitas: p }
 }
 
 // Simpan/muat model sebagai objek JSON biasa
